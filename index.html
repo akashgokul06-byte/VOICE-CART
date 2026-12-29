@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#17306b">
+<title>VoiceCart</title>
+<meta name="claude:search" content="A shopping list you fill by speaking or typing items with quantities. Tick each item when you buy it. It looks like a ruled grocery notebook. Also a voice grocery checklist.">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#12151f;color:#eef0fa;font:17px/1.4 system-ui,sans-serif}
+main{max-width:26rem;margin:auto;padding:16px 16px 190px}
+h1{font-size:1.3rem;margin:0 0 14px}
+.card{border:1.5px solid #7c6cf0;border-radius:18px;background:#1b1f33;padding:14px}
+#msg{margin:0;overflow-wrap:anywhere}
+.wave{display:flex;align-items:center;justify-content:center;gap:4px;height:60px}
+.wave i{width:4px;height:6px;border-radius:2px;background:linear-gradient(#b06cf5,#4da8ff)}
+.live .wave i{animation:w .7s ease-in-out infinite alternate}
+@keyframes w{to{height:52px}}
+#count{color:#9aa0b8;font-size:.95rem}
+textarea{width:100%;font:inherit;color:inherit;background:#1b1f33;border:1px solid #343a55;border-radius:12px;padding:10px;margin-top:12px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:44px}
+.solid,#view,#make{background:#2c3152;border-radius:12px;padding:0 18px}
+ul{list-style:none;padding:0;margin:10px 0}
+li{display:flex;align-items:center;gap:8px;padding:2px 0}
+li input{width:24px;height:24px;accent-color:#2fb36b;flex:none}
+li label{flex:1;display:flex;align-items:center;gap:10px;min-height:48px;overflow-wrap:anywhere}
+li span{flex:1}
+li .pill{border:1px solid #7c6cf0;border-radius:20px;padding:0 12px;min-height:34px;font-size:.9rem}
+li.done label{color:#8a90a8;text-decoration:line-through}
+#make{width:100%;background:#2a9d5f;margin-bottom:8px}
+#mic{position:fixed;left:50%;transform:translateX(-50%);bottom:0;margin-bottom:calc(22px + env(safe-area-inset-bottom,0px));width:92px;height:92px;border-radius:50%;background:linear-gradient(135deg,#4da8ff,#d16cf5);box-shadow:0 0 0 10px #7c6cf033,0 0 40px #7c6cf0;font-size:2.4rem}
+#ticket{position:fixed;inset:0;z-index:2;overflow:auto;background:#12151f;padding:calc(16px + env(safe-area-inset-top,0px)) 16px 24px}
+.paper{max-width:24rem;margin:auto;background:#d5d7de;color:#171a24;border-radius:14px;padding:20px;text-align:center}
+.bar{height:60px;background:repeating-linear-gradient(90deg,#171a24 0 3px,#0000 3px 5px,#171a24 5px 11px,#0000 11px 14px,#171a24 14px 15px,#0000 15px 19px)}
+.paper hr{border:0;border-top:2px dashed #888d9c}
+.paper ul{text-align:left}.paper li{min-height:36px}
+.paper b.ok{background:#2a9d5f;color:#fff;border-radius:20px;padding:2px 10px;font-size:.75rem}
+.stamp{display:inline-block;border:3px double #1f7a49;color:#1f7a49;font-weight:800;padding:6px 14px;transform:rotate(-8deg)}
+#close{display:block;margin:16px auto;background:#2a9d5f;border-radius:12px;padding:0 24px}
+</style>
+</head>
+<body>
+<main>
+<h1>🛒 VoiceCart</h1>
+<div class="card" id="card"><p id="msg" role="status">Tap the mic and say your items.</p><div class="wave" id="wave"></div></div>
+<p id="count"></p>
+<ul id="list"></ul>
+<button id="make"></button>
+<textarea id="text" rows="2" aria-label="Items to add" placeholder="1 kg tomato, half kg onion, 2 kg rice"></textarea>
+<button class="solid" id="add">Add to list</button>
+<button id="view">View purchase ticket</button>
+</main>
+<div id="ticket" hidden><div class="paper" id="paper"></div><button id="close">Back to list</button></div>
+<button id="mic" aria-label="Speak items">🎤</button>
+<script>
+const $=id=>document.getElementById(id), KEY='shoplist';
+let items=[];
+try{items=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
+const nums={a:1,an:1,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,half:'1/2',quarter:'1/4'};
+const N='(?:\\d+(?:[./]\\d+)?|'+Object.keys(nums).join('|')+')';
+const U='(?:kilograms?|kilos?|kgs?|grams?|gm?|litres?|liters?|ml|l|packets?|packs?|dozens?|pieces?|pcs|bottles?|boxes|box|bunch(?:es)?|cans?|bags?|loaf|loaves)';
+const Q=new RegExp('\\b(?:(?:half|quarter)\\s+(?:a|an)\\s+|'+N+'\\s*)(?:'+U+'\\b)?(?:\\s+of\\b)?(?![\\w.])','gi');
+
+function item(name,q){
+  q=(q||'1').replace(/\s+of$/i,'').trim()
+    .replace(/^(half|quarter)\s+an?\b/i,(m,w)=>nums[w.toLowerCase()])
+    .replace(/^[a-z]+/i,w=>nums[w.toLowerCase()]??w);
+  name=name.replace(/^\s*of\s+/i,'').trim();
+  return name&&{name:name[0].toUpperCase()+name.slice(1),qty:q,done:false};
+}
+function parse(text){
+  const out=[];
+  text=text.replace(new RegExp('\\b(\\d+|one|two|three|four|five) and a half\\b','gi'),(m,n)=>(Number(nums[n.toLowerCase()]??n)+.5));
+  for(const part of text.split(/\n|,|;|\.(?!\d)|\band\b(?!\s+a\s+half)|\bnext\b|\bthen\b/i)){
+    const s=part.trim(); if(!s)continue;
+    const m=[...s.matchAll(Q)];
+    if(!m.length){out.push(item(s));continue}
+    if(m[0].index===0){
+      m.forEach((x,i)=>out.push(item(s.slice(x.index+x[0].length,m[i+1]?.index),x[0])));
+    }else{
+      let from=0;
+      for(const x of m){out.push(item(s.slice(from,x.index),x[0]));from=x.index+x[0].length}
+      if(s.slice(from).trim())out.push(item(s.slice(from)));
+    }
+  }
+  return out.filter(Boolean);
+}
+const icons=[[/milk/i,'🥛'],[/tomato/i,'🍅'],[/rice/i,'🌾'],[/egg/i,'🥚'],[/bread/i,'🍞'],[/onion|shallot/i,'🧅'],[/potato/i,'🥔'],[/carrot/i,'🥕'],[/banana|plantain/i,'🍌'],[/chill?i/i,'🌶️'],[/garlic/i,'🧄'],[/brinjal/i,'🍆']];
+const icon=n=>(icons.find(x=>x[0].test(n))||[0,'🛍️'])[1];
+let tickets=[];
+try{tickets=JSON.parse(localStorage.getItem(KEY+'-tickets'))||[]}catch(e){}
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text||'';if(cls)e.className=cls;return e}
+function render(){
+  try{localStorage.setItem(KEY,JSON.stringify(items));localStorage.setItem(KEY+'-tickets',JSON.stringify(tickets))}catch(e){}
+  $('list').textContent='';
+  [...items].sort((a,b)=>a.done-b.done).forEach(it=>{
+    const li=el('li','',it.done?'done':''),lab=el('label'),c=el('input'),q=el('button','Qty: '+it.qty,'pill'),x=el('button','✕');
+    c.type='checkbox';c.checked=it.done;c.onchange=()=>{it.done=c.checked;render()};
+    lab.append(c,el('span',icon(it.name)+' '+it.name));
+    q.onclick=()=>{const i=el('input');i.value=it.qty;i.style.cssText='width:6rem;height:40px';q.replaceWith(i);i.focus();i.onblur=()=>{it.qty=i.value.trim()||it.qty;render()};i.onkeydown=e=>{if(e.key==='Enter')i.blur()}};
+    x.setAttribute('aria-label','Delete '+it.name);x.onclick=()=>{items.splice(items.indexOf(it),1);render()};
+    li.append(lab,q,x);$('list').append(li);
+  });
+  const bought=items.filter(i=>i.done).length;
+  $('count').textContent=items.length?bought+' of '+items.length+' bought':'Your list is empty';
+  $('make').hidden=!bought;$('make').textContent='✓ Create purchase ticket ('+bought+')';
+  $('view').hidden=!tickets.length;
+}
+function show(t){
+  const P=$('paper');P.textContent='';
+  const ul=el('ul');
+  t.items.forEach(i=>{const li=el('li');li.append('✅ ',el('s',i.name+' ('+i.qty+')'),el('b','BOUGHT','ok'));ul.append(li)});
+  P.append(el('div','','bar'),el('p','Ticket serial number #'+t.no),el('hr'),el('h2','PURCHASE TICKET #'+t.no),el('p',t.date+' • '+t.items.length+' of '+t.total+' items purchased'),ul,el('div','MARKED AS BOUGHT','stamp'));
+  $('ticket').hidden=false;
+}
+$('make').onclick=()=>{
+  const got=items.filter(i=>i.done);
+  const t={no:(tickets.at(-1)?.no||100)+1,date:new Date().toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}),total:items.length,items:got};
+  tickets.push(t);items=items.filter(i=>!i.done);render();show(t);
+};
+$('view').onclick=()=>show(tickets.at(-1));
+$('close').onclick=()=>$('ticket').hidden=true;
+for(let i=0;i<24;i++){const b=el('i');b.style.animationDelay=(i*7%12)/10+'s';$('wave').append(b)}
+function add(t){const n=parse(t);items.push(...n);render();return n.length}
+$('add').onclick=()=>{if(add($('text').value))$('text').value=''};
+
+let d=null,listening=false;
+const keyboard=()=>{$('text').focus();$('msg').textContent='Tap the mic on your keyboard, speak, then press “Add to list”.'};
+$('mic').onclick=()=>{
+  if(!d)return keyboard();
+  if(listening){d.stop();return}
+  d.start().catch(keyboard);
+};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(SR){
+  const r=new SR(); r.lang='en-IN';
+  r.onresult=e=>{const n=add(e.results[0][0].transcript);$('msg').textContent='Added '+n+(n===1?' item':' items')};
+  r.onerror=()=>keyboard();
+  r.onstart=()=>{listening=true;$('mic').classList.add('live');$('msg').textContent='Listening…'};
+  r.onend=()=>{listening=false;$('mic').classList.remove('live')};
+  d={start:async()=>r.start(),stop:()=>r.stop()};
+}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+render();
+</script>
+</body>
+</html>
