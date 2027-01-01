@@ -61,9 +61,9 @@ const $=id=>document.getElementById(id), KEY='shoplist';
 let items=[];
 try{items=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
 const nums={a:1,an:1,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,half:'1/2',quarter:'1/4'};
-const N='(?:\\d+(?:[./]\\d+)?|'+Object.keys(nums).join('|')+')';
+const N='(?:\\d*\\.\\d+|\\d+|'+Object.keys(nums).join('|')+')';
 const U='(?:kilograms?|kilos?|kgs?|grams?|gm?|litres?|liters?|ml|l|packets?|packs?|dozens?|pieces?|pcs|bottles?|boxes|box|bunch(?:es)?|cans?|bags?|loaf|loaves)';
-const Q=new RegExp('\\b(?:(?:half|quarter)\\s+(?:a|an)\\s+|'+N+'\\s*)(?:'+U+'\\b)?(?:\\s+of\\b)?(?![\\w.])','gi');
+const Q=new RegExp('(?<![\\w.])(?:(?:half|quarter)\\s+(?:a|an)\\s+|'+N+'\\s*)(?:'+U+'\\b)?(?:\\s+of\\b)?(?![\\w.])','gi');
 
 function item(name,q){
   q=(q||'1').replace(/\s+of$/i,'').trim()
@@ -72,9 +72,28 @@ function item(name,q){
   name=name.replace(/^\s*of\s+/i,'').trim();
   return name&&{name:name[0].toUpperCase()+name.slice(1),qty:q,done:false};
 }
+function decimals(t){
+  const w={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
+  const num=x=>w[x.toLowerCase()]??Number(x);
+  const n='(\\d+|'+Object.keys(w).join('|')+')';
+  const re=(x)=>new RegExp(x,'gi');
+  return t.replace(/½/g,' 1/2 ').replace(/¼/g,' 1/4 ').replace(/¾/g,' 3/4 ')
+    .replace(re('\\b'+n+' and (?:a )?half\\b'),(m,a)=>num(a)+.5)
+    .replace(re('\\b'+n+' and (?:a )?quarter\\b'),(m,a)=>num(a)+.25)
+    .replace(/(\d+)\s+(1\/2|1\/4|3\/4)/g,(m,a,f)=>+a+{'1/2':.5,'1/4':.25,'3/4':.75}[f])
+    .replace(/\b(?:three[ -]quarters?|3\/4)(?: of)?(?: an?\b)?/gi,' .75 ')
+    .replace(/\b(?:half|1\/2)(?: an?\b)?/gi,' .5 ')
+    .replace(/\b(?:a )?(?:quarter|1\/4)(?: of)?(?: an?\b)?/gi,' .25 ')
+    .replace(/\bpoint (seventy[ -]five|twenty[ -]five|thirty[ -]five|fifty)\b/gi,(m,a)=>'.'+({s:75,tw:25,th:35,f:50})[/^t/i.test(a)?a.slice(0,2).toLowerCase():a[0].toLowerCase()])
+    .replace(/\bpoint ((?:(?:zero|one|two|three|four|five|six|seven|eight|nine)\b ?)+)/gi,(m,a)=>'.'+a.trim().split(' ').map(x=>x.toLowerCase()==='zero'?0:num(x)).join('')+' ')
+    .replace(/\bpoint (\d+)/gi,' .$1')
+    .replace(/\bpoint (one|two|three|four|five|six|seven|eight|nine)\b/gi,(m,a)=>' .'+num(a))
+    .replace(/\b0\.(\d)/g,'.$1')
+    .replace(/(\.\d+|\d)(kg|kilo)/gi,'$1 $2').replace(/ +/g,' ');
+}
 function parse(text){
   const out=[];
-  text=text.replace(new RegExp('\\b(\\d+|one|two|three|four|five) and a half\\b','gi'),(m,n)=>(Number(nums[n.toLowerCase()]??n)+.5));
+  text=decimals(text);
   for(const part of text.split(/\n|,|;|\.(?!\d)|\band\b(?!\s+a\s+half)|\bnext\b|\bthen\b/i)){
     const s=part.trim(); if(!s)continue;
     const m=[...s.matchAll(Q)];
